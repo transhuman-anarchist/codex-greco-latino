@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Codex — Greco antico &amp; Latino</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=GFS+Didot&family=Noto+Serif:ital,wght@0,400;0,600;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ============== SETUP API KEY OVERLAY ============== -->
+  <div id="setup-overlay" class="overlay hidden" aria-hidden="true">
+    <div class="overlay-card">
+      <h1 class="ornate">Codex</h1>
+      <p class="subtitle">Studio del greco antico e del latino</p>
+      <hr class="rule" />
+      <h2>Configurazione</h2>
+      <p>Per usare l'applicazione è necessaria una chiave API di Anthropic.</p>
+      <ol class="steps">
+        <li>Visita <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> e crea una chiave.</li>
+        <li>Incollala qui sotto.</li>
+      </ol>
+      <label for="api-key-input" class="label">Chiave API</label>
+      <input id="api-key-input" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
+      <button id="save-api-key" class="btn btn-primary">Salva e continua</button>
+      <p class="privacy">
+        <strong>Privacy.</strong> La tua chiave API è salvata solo localmente nel browser.
+        Non viene mai trasmessa ad altri server: tutte le richieste vanno direttamente
+        ad <code>api.anthropic.com</code>.
+      </p>
+    </div>
+  </div>
+
+  <!-- ============== APP SHELL ============== -->
+  <div id="app" class="hidden">
+
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">Ω</span>
+        <span class="brand-name">Codex</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="flashcards">
+          <span class="nav-glyph">✦</span> Flashcard
+        </button>
+        <button class="nav-btn" data-view="interactive">
+          <span class="nav-glyph">✧</span> Testo interattivo
+        </button>
+        <button class="nav-btn" data-view="settings">
+          <span class="nav-glyph">⁂</span> Impostazioni
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button id="manual-save" class="btn btn-ghost" title="Scarica il mazzo in JSON">Salva mazzo</button>
+        <button id="manual-load" class="btn btn-ghost" title="Carica un mazzo da file">Carica mazzo</button>
+        <input type="file" id="load-file-input" accept="application/json" hidden />
+        <button id="reset-api" class="btn btn-link">Cambia chiave API</button>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <!-- ============== FLASHCARDS VIEW ============== -->
+      <section class="view view-flashcards active" data-view="flashcards">
+        <header class="view-header">
+          <h2>Flashcard</h2>
+          <div class="stats" id="fc-stats">
+            <span class="stat"><span class="stat-num" id="stat-due">0</span><span class="stat-label">in coda</span></span>
+            <span class="stat"><span class="stat-num" id="stat-done">0</span><span class="stat-label">oggi</span></span>
+            <span class="stat"><span class="stat-num" id="stat-total">0</span><span class="stat-label">totali</span></span>
+          </div>
+        </header>
+
+        <div class="fc-tabs">
+          <button class="tab active" data-tab="study">Studia</button>
+          <button class="tab" data-tab="create">Crea</button>
+          <button class="tab" data-tab="browse">Sfoglia</button>
+        </div>
+
+        <!-- STUDY TAB -->
+        <div class="tab-panel active" data-tab="study">
+          <div id="study-empty" class="empty-state">
+            <p class="ornate-small">Nessuna carta in coda</p>
+            <p class="muted">Crea nuove flashcard nella scheda <em>Crea</em>, oppure torna più tardi quando le carte saranno di nuovo da rivedere.</p>
+          </div>
+
+          <div id="study-card" class="flashcard hidden">
+            <div class="card-face card-front">
+              <div class="card-lang" id="card-lang"></div>
+              <div class="card-text" id="card-front-text"></div>
+              <button id="reveal-btn" class="btn btn-primary">Mostra</button>
+            </div>
+
+            <div class="card-back hidden" id="card-back">
+              <div class="card-translation" id="card-translation"></div>
+              <div class="card-morph" id="card-morph"></div>
+
+              <div class="rating">
+                <button class="btn btn-rate rate-wrong" data-quality="0">
+                  <span class="rate-label">Sbagliato</span>
+                  <span class="rate-hint">(1)</span>
+                </button>
+                <button class="btn btn-rate rate-hard" data-quality="3">
+                  <span class="rate-label">Difficile</span>
+                  <span class="rate-hint">(2)</span>
+                </button>
+                <button class="btn btn-rate rate-easy" data-quality="5">
+                  <span class="rate-label">Facile</span>
+                  <span class="rate-hint">(3)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CREATE TAB -->
+        <div class="tab-panel" data-tab="create">
+          <div class="create-wrapper">
+            <div class="create-controls">
+              <label class="label">Lingua</label>
+              <select id="create-lang">
+                <option value="greek">Greco antico</option>
+                <option value="latin">Latino</option>
+                <option value="auto">Rileva automaticamente</option>
+              </select>
+
+              <label class="label">Testo</label>
+              <textarea id="create-text" rows="8" placeholder="Incolla qui un testo in greco antico o latino..."></textarea>
+
+              <div class="create-actions">
+                <label class="btn btn-ghost" for="image-input">Carica foto</label>
+                <input type="file" id="image-input" accept="image/*" hidden />
+                <button id="generate-cards" class="btn btn-primary">Genera flashcard</button>
+              </div>
+
+              <div id="create-preview" class="create-preview hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BROWSE TAB -->
+        <div class="tab-panel" data-tab="browse">
+          <div class="browse-controls">
+            <input type="search" id="browse-search" placeholder="Cerca nel mazzo..." />
+            <select id="browse-filter">
+              <option value="all">Tutte</option>
+              <option value="due">In coda</option>
+              <option value="new">Mai studiate</option>
+              <option value="learned">Apprese</option>
+            </select>
+          </div>
+          <div id="browse-list" class="browse-list"></div>
+        </div>
+      </section>
+
+      <!-- ============== INTERACTIVE TEXT VIEW ============== -->
+      <section class="view view-interactive" data-view="interactive">
+        <header class="view-header">
+          <h2>Testo interattivo</h2>
+        </header>
+
+        <div id="interactive-input" class="interactive-input">
+          <label class="label">Lingua</label>
+          <select id="int-lang">
+            <option value="greek">Greco antico</option>
+            <option value="latin">Latino</option>
+            <option value="auto">Rileva automaticamente</option>
+          </select>
+
+          <label class="label">Testo</label>
+          <textarea id="int-text" rows="6" placeholder="Incolla qui il testo da analizzare..."></textarea>
+
+          <div class="int-actions">
+            <label class="btn btn-ghost" for="int-image-input">Carica foto</label>
+            <input type="file" id="int-image-input" accept="image/*" hidden />
+            <button id="int-analyze" class="btn btn-primary">Analizza</button>
+          </div>
+        </div>
+
+        <div id="interactive-result" class="interactive-result hidden">
+          <div class="int-toolbar">
+            <button id="poetic-mode" class="btn btn-ghost" title="Rielabora la traduzione in chiave poetica">✦ Modalità poetica</button>
+            <button id="prose-mode" class="btn btn-ghost hidden" title="Torna alla traduzione letterale">Traduzione letterale</button>
+            <button id="int-new" class="btn btn-link">Nuovo testo</button>
+          </div>
+
+          <div class="int-grid">
+            <div class="int-pane">
+              <h3 class="pane-title">Originale</h3>
+              <div id="int-original" class="int-text-pane original"></div>
+            </div>
+            <div class="int-pane">
+              <h3 class="pane-title" id="translation-title">Traduzione</h3>
+              <div id="int-translation" class="int-text-pane translation"></div>
+            </div>
+          </div>
+
+          <div id="int-notes-wrap" class="int-notes hidden">
+            <h3 class="pane-title">Note</h3>
+            <div id="int-notes"></div>
+          </div>
+        </div>
+
+        <!-- Word popup -->
+        <div id="word-popup" class="word-popup hidden">
+          <button class="popup-close" id="popup-close">×</button>
+          <div class="popup-word" id="popup-word"></div>
+          <div class="popup-translation" id="popup-translation"></div>
+          <div class="popup-morph" id="popup-morph"></div>
+          <button id="popup-add-card" class="btn btn-ghost btn-small">+ Aggiungi al mazzo</button>
+        </div>
+      </section>
+
+      <!-- ============== SETTINGS VIEW ============== -->
+      <section class="view view-settings" data-view="settings">
+        <header class="view-header"><h2>Impostazioni</h2></header>
+
+        <div class="settings-form">
+          <div class="setting-row">
+            <label for="set-new-per-day">Nuove carte al giorno</label>
+            <input type="number" id="set-new-per-day" min="0" max="200" />
+          </div>
+          <div class="setting-row">
+            <label for="set-rev-per-day">Revisioni massime al giorno</label>
+            <input type="number" id="set-rev-per-day" min="0" max="500" />
+          </div>
+          <div class="setting-row">
+            <label for="set-language">Lingua di studio</label>
+            <select id="set-language">
+              <option value="both">Entrambe</option>
+              <option value="greek">Greco antico</option>
+              <option value="latin">Latino</option>
+            </select>
+          </div>
+
+          <hr class="rule" />
+
+          <div class="setting-row danger-row">
+            <div>
+              <strong>Reset del mazzo</strong>
+              <p class="muted small">Rimuove tutte le carte e la cronologia. Operazione non reversibile.</p>
+            </div>
+            <button id="reset-deck" class="btn btn-danger">Reset</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============== TOAST ============== -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- ============== LOADING ============== -->
+  <div id="loader" class="loader hidden" aria-hidden="true">
+    <div class="loader-inner">
+      <div class="loader-glyph">✦</div>
+      <div id="loader-text" class="loader-text">Sto interrogando il codex...</div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
