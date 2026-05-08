@@ -1,13 +1,10 @@
-// modules/api.js — wrapper per le chiamate dirette ad Anthropic API
-// Tutte le chiamate sono fatte dal browser. La chiave non viene mai inviata altrove.
+// modules/api.js — chiamate dirette a Google Gemini API
+// La chiave è salvata solo in localStorage e inviata solo a generativelanguage.googleapis.com.
 
 import { extractJSON } from './parser.js';
 
-const ENDPOINT = 'https://api.anthropic.com/v1/messages';
-const MODEL = 'claude-sonnet-4-20250514';
-const VERSION = '2023-06-01';
-
-const API_KEY_STORAGE = 'anthropic_api_key';
+const MODEL_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+const API_KEY_STORAGE = 'codex_api_key';
 
 export function getApiKey() {
   return localStorage.getItem(API_KEY_STORAGE) || '';
@@ -22,32 +19,31 @@ export function clearApiKey() {
 }
 
 /**
- * Effettua una chiamata generica all'API Anthropic.
- * @param {Array} messages — array di messaggi { role, content }
- * @param {Object} opts — { system, maxTokens }
+ * Effettua una chiamata a Gemini.
+ * @param {Array} parts — array di parti Gemini: {text} o {inline_data: {mime_type, data}}
+ * @param {Object} opts — { system: string, maxTokens: number }
  * @returns {Promise<string>} testo della risposta
  */
-async function callClaude(messages, { system, maxTokens = 4096 } = {}) {
+async function callGemini(parts, { system, maxTokens = 4096 } = {}) {
   const key = getApiKey();
   if (!key) throw new Error('Chiave API non configurata.');
 
   const body = {
-    model: MODEL,
-    max_tokens: maxTokens,
-    messages,
+    contents: [{ parts }],
+    generationConfig: {
+      maxOutputTokens: maxTokens,
+      temperature: 0.2,
+    },
   };
-  if (system) body.system = system;
+  if (system) {
+    body.systemInstruction = { parts: [{ text: system }] };
+  }
 
   let response;
   try {
-    response = await fetch(ENDPOINT, {
+    response = await fetch(`${MODEL_ENDPOINT}?key=${encodeURIComponent(key)}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': VERSION,
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
   } catch (e) {
@@ -61,41 +57,43 @@ async function callClaude(messages, { system, maxTokens = 4096 } = {}) {
       detail = err?.error?.message || JSON.stringify(err);
     } catch { /* ignore */ }
 
-    if (response.status === 401) throw new Error('Chiave API non valida o revocata.');
-    if (response.status === 429) throw new Error('Limite di richieste superato. Riprova tra poco.');
-    if (response.status === 529 || response.status === 503) throw new Error('Servizio Anthropic temporaneamente sovraccarico.');
+    if (response.status === 400) throw new Error('Richiesta non valida. Controlla il testo inserito.');
+    if (response.status === 403) throw new Error('Chiave API non valida o senza permessi.');
+    if (response.status === 429) throw new Error('Limite di richieste superato. Riprova tra un momento.');
+    if (response.status === 500 || response.status === 503) throw new Error('Servizio Google temporaneamente non disponibile.');
     throw new Error(`Errore API (${response.status}): ${detail || 'errore sconosciuto'}`);
   }
 
   const data = await response.json();
-  const text = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
-  if (!text) throw new Error('Risposta vuota dal modello.');
+  const text = data?.candidates?.[0]?.content?.parts
+    ?.filter(p => p.text)
+    ?.map(p => p.text)
+    ?.join('\n')
+    ?.trim();
+
+  if (!text) {
+    const reason = data?.candidates?.[0]?.finishReason;
+    if (reason === 'SAFETY') throw new Error('Il contenuto è stato bloccato dai filtri di sicurezza.');
+    throw new Error('Risposta vuota dal modello.');
+  }
   return text;
 }
 
 /* =========================================================
-   IMAGE → base64 helper
+   IMAGE → formato interno generico
    ========================================================= */
 export async function fileToImageBlock(file) {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
-      reject(new Error('Il file caricato non è un\'immagine.'));
+      reject(new Error("Il file caricato non è un'immagine."));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = reader.result;
-      const base64 = dataUrl.split(',')[1];
-      resolve({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: file.type,
-          data: base64,
-        },
-      });
+      const base64 = reader.result.split(',')[1];
+      resolve({ mimeType: file.type, base64 });
     };
-    reader.onerror = () => reject(new Error('Impossibile leggere l\'immagine.'));
+    reader.onerror = () => reject(new Error("Impossibile leggere l'immagine."));
     reader.readAsDataURL(file);
   });
 }
@@ -136,17 +134,11 @@ export async function generateFlashcards({ text, image, language }) {
     ? 'Rileva automaticamente se il testo è in greco antico o latino.'
     : `Il testo è in ${language === 'greek' ? 'greco antico' : 'latino'}.`;
 
-  const userContent = [];
-  if (image) userContent.push(image);
-  userContent.push({
-    type: 'text',
-    text: `${langHint}\n\nTesto:\n${text || '(vedi immagine allegata)'}`,
-  });
+  const parts = [];
+  if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
+  parts.push({ text: `${langHint}\n\nTesto:\n${text || '(vedi immagine allegata)'}` });
 
-  const raw = await callClaude(
-    [{ role: 'user', content: userContent }],
-    { system: FLASHCARD_SYSTEM, maxTokens: 4096 }
-  );
+  const raw = await callGemini(parts, { system: FLASHCARD_SYSTEM, maxTokens: 4096 });
 
   const parsed = extractJSON(raw);
   if (!parsed || !Array.isArray(parsed.cards)) {
@@ -193,17 +185,11 @@ export async function analyzeInteractive({ text, image, language }) {
     ? 'Rileva automaticamente la lingua (greco antico o latino).'
     : `Il testo è in ${language === 'greek' ? 'greco antico' : 'latino'}.`;
 
-  const userContent = [];
-  if (image) userContent.push(image);
-  userContent.push({
-    type: 'text',
-    text: `${langHint}\n\nTesto da analizzare:\n${text || '(vedi immagine)'}`,
-  });
+  const parts = [];
+  if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
+  parts.push({ text: `${langHint}\n\nTesto da analizzare:\n${text || '(vedi immagine)'}` });
 
-  const raw = await callClaude(
-    [{ role: 'user', content: userContent }],
-    { system: INTERACTIVE_SYSTEM, maxTokens: 8192 }
-  );
+  const raw = await callGemini(parts, { system: INTERACTIVE_SYSTEM, maxTokens: 8192 });
 
   const parsed = extractJSON(raw);
   if (!parsed || !Array.isArray(parsed.originalTokens) || !Array.isArray(parsed.translationTokens)) {
@@ -235,7 +221,7 @@ Schema:
 
 Aggiorna anche gli alignsTo dei token originali se necessario. In tal caso fornisci anche:
 {
-  "originalAlignments": {"0": [0,1], "1": [2]}  // mapping id_originale -> id_tradotti
+  "originalAlignments": {"0": [0,1], "1": [2]}
 }`;
 
 export async function poeticTranslation({ originalTokens, language }) {
@@ -252,10 +238,7 @@ ${text}
 
 Produci una traduzione poetica italiana, restituendo translationTokens e (opzionalmente) originalAlignments.`;
 
-  const raw = await callClaude(
-    [{ role: 'user', content: [{ type: 'text', text: message }] }],
-    { system: POETIC_SYSTEM, maxTokens: 4096 }
-  );
+  const raw = await callGemini([{ text: message }], { system: POETIC_SYSTEM, maxTokens: 4096 });
 
   const parsed = extractJSON(raw);
   if (!parsed || !Array.isArray(parsed.translationTokens)) {

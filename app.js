@@ -117,8 +117,8 @@ function bindSetup() {
       showToast('Inserisci una chiave API.', 'error');
       return;
     }
-    if (!v.startsWith('sk-')) {
-      showToast('La chiave non sembra valida (deve iniziare con sk-).', 'error');
+    if (v.length < 20) {
+      showToast('La chiave non sembra valida (troppo corta).', 'error');
       return;
     }
     setApiKey(v);
