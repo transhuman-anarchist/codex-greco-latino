@@ -333,6 +333,9 @@ function bindCreate() {
 
         if (i === 0 && result.language) detectedLanguage = result.language;
         allCards.push(...result.cards);
+
+        // pausa tra chunk per non superare il rate limit del piano gratuito
+        if (i < chunks.length - 1) await new Promise(r => setTimeout(r, 2000));
       }
 
       state.pendingPreview = { language: detectedLanguage, cards: allCards };

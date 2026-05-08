@@ -67,7 +67,7 @@ async function callGemini(parts, { system, maxTokens = 4096 } = {}) {
     if (response.status === 401) throw new Error(`Errore 401: chiave API mancante o malformata. ${detail || ''}`);
     if (response.status === 403) throw new Error(`Errore 403: chiave API non valida o senza permessi. ${detail || 'Verifica di aver abilitato "Generative Language API" in Google Cloud.'}`);
     if (response.status === 404) throw new Error(`Errore 404: modello non trovato. ${detail || ''}`);
-    if (response.status === 429) throw new Error('Errore 429: limite di richieste superato. Riprova tra un momento.');
+    if (response.status === 429) throw new Error('Errore 429: limite di richieste superato (piano gratuito Gemini: ~15 richieste/minuto). Aspetta 60 secondi e riprova.');
     if (response.status === 500 || response.status === 503) throw new Error('Servizio Google temporaneamente non disponibile.');
     throw new Error(`Errore API (${response.status}): ${detail || 'errore sconosciuto'}`);
   }
