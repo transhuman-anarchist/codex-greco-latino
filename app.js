@@ -269,6 +269,23 @@ function handleRating(quality) {
    ========================================================= */
 let pendingImage = null; // immagine selezionata (image block) per la generazione
 
+// Spezza un testo lungo in parti di max `size` caratteri, tagliando a fine parola
+function chunkText(text, size = 2500) {
+  if (text.length <= size) return [text];
+  const chunks = [];
+  let rest = text;
+  while (rest.length > size) {
+    let cut = rest.lastIndexOf('\n\n', size);
+    if (cut < 300) cut = rest.lastIndexOf('\n', size);
+    if (cut < 300) cut = rest.lastIndexOf(' ', size);
+    if (cut < 300) cut = size;
+    chunks.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest.length > 0) chunks.push(rest);
+  return chunks;
+}
+
 function bindCreate() {
   $('#image-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -289,17 +306,39 @@ function bindCreate() {
       return;
     }
     const language = $('#create-lang').value;
+    const targetCards = parseInt($('#create-target').value, 10) || 0;
 
-    showLoader('Sto generando le flashcard...');
+    // Suddivisione automatica per testi lunghi (solo testo, non foto)
+    const chunks = text ? chunkText(text) : [''];
+    const allCards = [];
+    let detectedLanguage = language === 'auto' ? 'greek' : language;
+
     try {
-      const result = await generateFlashcards({ text, image: pendingImage, language });
-      state.pendingPreview = {
-        language: result.language || (language === 'auto' ? 'greek' : language),
-        cards: result.cards,
-      };
+      for (let i = 0; i < chunks.length; i++) {
+        const label = chunks.length > 1
+          ? `Sto generando le flashcard (parte ${i + 1} di ${chunks.length})...`
+          : 'Sto generando le flashcard...';
+        showLoader(label);
+
+        const perChunk = targetCards > 0
+          ? Math.max(5, Math.round(targetCards / chunks.length))
+          : 0;
+
+        const result = await generateFlashcards({
+          text: chunks[i],
+          image: i === 0 ? pendingImage : null,
+          language: i === 0 ? language : detectedLanguage,
+          targetCards: perChunk,
+        });
+
+        if (i === 0 && result.language) detectedLanguage = result.language;
+        allCards.push(...result.cards);
+      }
+
+      state.pendingPreview = { language: detectedLanguage, cards: allCards };
       renderPreview();
     } catch (e) {
-      showToast(e.message, 'error', 5000);
+      showToast(e.message, 'error', 8000);
     } finally {
       hideLoader();
     }
@@ -340,6 +379,8 @@ function renderPreview() {
   $('#preview-accept').addEventListener('click', acceptPreview);
   $('#preview-discard').addEventListener('click', () => {
     state.pendingPreview = null;
+    pendingImage = null;
+    $('#image-input').value = '';
     wrap.classList.add('hidden');
   });
 }

@@ -18,7 +18,7 @@
       <p class="subtitle">Studio del greco antico e del latino</p>
       <hr class="rule" />
       <h2>Configurazione</h2>
-      <p>Per usare l'applicazione è necessaria una chiave API di Anthropic.</p>
+      <p>Per usare l'applicazione è necessaria una chiave API di Google.</p>
       <ol class="steps">
         <li>Visita <a href="https://aistudio.google.com" target="_blank" rel="noopener">aistudio.google.com</a> e accedi con un account Google.</li>
         <li>Click su <strong>Get API key</strong> → <strong>Create API key</strong>.</li>
@@ -132,6 +132,15 @@
 
               <label class="label">Testo</label>
               <textarea id="create-text" rows="8" placeholder="Incolla qui un testo in greco antico o latino..."></textarea>
+
+              <label class="label">Quante flashcard?</label>
+              <select id="create-target">
+                <option value="0">Automatico (decide l'AI)</option>
+                <option value="15">~15 carte</option>
+                <option value="30">~30 carte</option>
+                <option value="50">~50 carte</option>
+                <option value="80">~80 carte</option>
+              </select>
 
               <div class="create-actions">
                 <label class="btn btn-ghost" for="image-input">Carica foto</label>

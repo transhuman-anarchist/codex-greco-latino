@@ -27,6 +27,12 @@ export function clearApiKey() {
 async function callGemini(parts, { system, maxTokens = 4096 } = {}) {
   const key = getApiKey();
   if (!key) throw new Error('Chiave API non configurata.');
+  if (!key.startsWith('AIza')) {
+    throw new Error(
+      'La chiave salvata non è una chiave Google Gemini (dovrebbe iniziare con "AIza"). ' +
+      'Clicca "Cambia chiave API" nel menu a sinistra e inserisci la chiave da aistudio.google.com.'
+    );
+  }
 
   const body = {
     contents: [{ parts }],
@@ -57,9 +63,11 @@ async function callGemini(parts, { system, maxTokens = 4096 } = {}) {
       detail = err?.error?.message || JSON.stringify(err);
     } catch { /* ignore */ }
 
-    if (response.status === 400) throw new Error('Richiesta non valida. Controlla il testo inserito.');
-    if (response.status === 403) throw new Error('Chiave API non valida o senza permessi.');
-    if (response.status === 429) throw new Error('Limite di richieste superato. Riprova tra un momento.');
+    if (response.status === 400) throw new Error(`Errore 400: ${detail || 'richiesta non valida. Assicurati di usare una chiave API Google (AIza…), non Anthropic.'}`);
+    if (response.status === 401) throw new Error(`Errore 401: chiave API mancante o malformata. ${detail || ''}`);
+    if (response.status === 403) throw new Error(`Errore 403: chiave API non valida o senza permessi. ${detail || 'Verifica di aver abilitato "Generative Language API" in Google Cloud.'}`);
+    if (response.status === 404) throw new Error(`Errore 404: modello non trovato. ${detail || ''}`);
+    if (response.status === 429) throw new Error('Errore 429: limite di richieste superato. Riprova tra un momento.');
     if (response.status === 500 || response.status === 503) throw new Error('Servizio Google temporaneamente non disponibile.');
     throw new Error(`Errore API (${response.status}): ${detail || 'errore sconosciuto'}`);
   }
@@ -113,7 +121,7 @@ Regole:
 - Per i nomi: caso, numero, genere, lemma al nominativo singolare.
 - Per i verbi: tempo, modo, diatesi, persona, numero, lemma alla 1ª persona singolare presente indicativo (greco) o al paradigma latino.
 - Per aggettivi/pronomi/participi: caso, numero, genere, grado.
-- Genera tra 8 e 25 flashcard a seconda della lunghezza del testo.
+- Genera il numero di flashcard indicato dall'utente nel messaggio. Se non indicato, genera tra 8 e 25 flashcard a seconda della lunghezza del testo.
 - Rispondi SOLO con un JSON valido, senza markdown, senza spiegazioni esterne.
 
 Schema JSON di risposta:
@@ -129,14 +137,15 @@ Schema JSON di risposta:
   ]
 }`;
 
-export async function generateFlashcards({ text, image, language }) {
+export async function generateFlashcards({ text, image, language, targetCards = 0 }) {
   const langHint = language === 'auto'
     ? 'Rileva automaticamente se il testo è in greco antico o latino.'
     : `Il testo è in ${language === 'greek' ? 'greco antico' : 'latino'}.`;
+  const cardsHint = targetCards > 0 ? `\nGenera esattamente ${targetCards} flashcard (o quante riesci se il testo è breve).` : '';
 
   const parts = [];
   if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
-  parts.push({ text: `${langHint}\n\nTesto:\n${text || '(vedi immagine allegata)'}` });
+  parts.push({ text: `${langHint}${cardsHint}\n\nTesto:\n${text || '(vedi immagine allegata)'}` });
 
   const raw = await callGemini(parts, { system: FLASHCARD_SYSTEM, maxTokens: 4096 });
 
